@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aplikasi B · Konsol Layanan Peminjaman (Kelompok 2)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge-app">APP B</span>
+      <div>
+        <h1>Konsol Layanan Peminjaman</h1>
+        <p class="subtitle">EAI Kelompok 2 · Operator Antrean, Alokasi Eksemplar, Worker Control &amp; Failed Queue</p>
+      </div>
+    </div>
+    <div class="auth-bar">
+      <div id="loggedOutBox" class="inline-form">
+        <input type="text" id="loginUser" placeholder="Username operator (mis. petugas1)" />
+        <input type="password" id="loginPass" placeholder="Password operator" />
+        <button id="btnLogin" class="btn primary">Masuk Operator B</button>
+      </div>
+      <div id="loggedInBox" class="inline-form hidden">
+        <span class="user-pill" id="userBadge"></span>
+        <button id="btnLogout" class="btn ghost">Keluar</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-view="queue">1. Antrean &amp; Ringkasan</button>
+    <button class="tab" data-view="action">2. Detail Tindakan</button>
+    <button class="tab" data-view="failed">3. Queue Gagal &amp; Pemulihan <span class="pill-count" id="failedCount">0</span></button>
+    <div class="health-indicator" id="healthStatus">Memeriksa App B...</div>
+  </nav>
+
+  <main class="container">
+    <div id="globalAlert" class="alert hidden"></div>
+
+    <!-- VIEW 1: Antrean & Ringkasan Operasional -->
+    <section id="view-queue" class="view active">
+      <div class="stats-grid" id="summaryCards">
+        <div class="stat-card"><span class="stat-label">Judul Buku</span><strong id="statTitles">-</strong></div>
+        <div class="stat-card"><span class="stat-label">Eksemplar Tersedia</span><strong id="statAvail">-</strong></div>
+        <div class="stat-card"><span class="stat-label">Antrean Command (RMQ)</span><strong id="statCmdReady">-</strong></div>
+        <div class="stat-card"><span class="stat-label">Failed Queue (RMQ)</span><strong id="statFailedReady">-</strong></div>
+        <div class="stat-card"><span class="stat-label">Status Worker B</span><strong id="statWorker">-</strong></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Kontrol Worker &amp; Antrean Peminjaman</h2>
+            <p class="hint">Menjeda Worker B menghentikan konsumsi command RabbitMQ sementara API REST katalog &amp; gRPC pre-check tetap hidup.</p>
+          </div>
+          <div class="inline-form">
+            <button id="btnPauseWorker" class="btn warn">Pause Worker B</button>
+            <button id="btnResumeWorker" class="btn ok-btn">Resume Worker B</button>
+            <button id="btnRefreshQueue" class="btn secondary">Segarkan</button>
+          </div>
+        </div>
+
+        <div class="inline-form" style="margin-bottom: 12px;">
+          <input type="text" id="filterCorrId" placeholder="Filter Correlation ID..." />
+          <select id="filterStatus">
+            <option value="">Semua Status</option>
+            <option value="RESERVED">RESERVED</option>
+            <option value="READY_FOR_PICKUP">READY_FOR_PICKUP</option>
+            <option value="PICKED_UP">PICKED_UP</option>
+            <option value="REJECTED">REJECTED</option>
+          </select>
+          <button id="btnApplyFilter" class="btn secondary">Terapkan Filter</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Transaction ID</th>
+                <th>Peminjam</th>
+                <th>Buku &amp; Eksemplar</th>
+                <th>Status</th>
+                <th>Versi</th>
+                <th>Correlation ID</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="loansTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Detail Tindakan Operator -->
+    <section id="view-action" class="view">
+      <div class="card">
+        <div class="card-header">
+          <h2>Detail Tindakan Layanan Peminjaman</h2>
+          <button id="btnReloadDetail" class="btn secondary">Muat Ulang</button>
+        </div>
+        <div id="actionDetailBox" class="hint">Pilih salah satu transaksi pada tab "Antrean &amp; Ringkasan" untuk memperbarui status peminjaman.</div>
+        <div id="actionControls" class="hidden" style="margin-top: 16px;">
+          <label style="max-width: 520px; margin-bottom: 12px;">
+            <span>Catatan / Alasan Perubahan Status</span>
+            <input type="text" id="actionReason" placeholder="Contoh: Buku sudah disiapkan di loket 1" />
+          </label>
+          <div class="btn-row">
+            <button class="btn primary" onclick="submitStatusUpdate('READY_FOR_PICKUP')">Tandai Siap Diambil (READY_FOR_PICKUP)</button>
+            <button class="btn ok-btn" onclick="submitStatusUpdate('PICKED_UP')">Tandai Sudah Diambil (PICKED_UP)</button>
+            <button class="btn danger" onclick="submitStatusUpdate('REJECTED')">Tolak &amp; Kembalikan Stok (REJECTED)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Queue Gagal & Pemulihan Manual -->
+    <section id="view-failed" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2>Pesan di Queue Gagal (<code>loan.reserve_copy.failed</code>)</h2>
+            <button id="btnRefreshFailed" class="btn secondary">Muat Ulang Queue</button>
+          </div>
+          <p class="hint">
+            Republish manual membaca pesan dari queue gagal, mengirim ulang ke <code>loan.reserve_copy.command</code> dengan
+            <strong>publisher confirm</strong>, mencatat bukti transfer, lalu melakukan <code>ACK</code> pada pesan asal.
+          </p>
+          <div id="failedList" class="stack"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Bukti Audit Transfer &amp; Pemulihan</h2>
+          </div>
+          <div id="auditTransfersList" class="stack"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

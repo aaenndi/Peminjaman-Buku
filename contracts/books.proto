@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package eai.g02.books.v1;
+
+// Layanan pre-check ketersediaan eksemplar buku (Aplikasi A -> Aplikasi B).
+// Catatan: Operasi ini hanya pemeriksaan awal (informasi sesaat), bukan reservasi.
+// Aplikasi B tetap memvalidasi ketersediaan eksemplar di dalam transaksi saat memproses command ReserveCopy.
+service BookAvailabilityService {
+  rpc CheckCopyAvailability (CheckCopyAvailabilityRequest) returns (CheckCopyAvailabilityResponse);
+}
+
+message CheckCopyAvailabilityRequest {
+  string book_id = 1;
+  int32 requested_copies = 2;
+  string correlation_id = 3;
+  // Opsional untuk uji skenario deadline terlampaui secara terkontrol (default 0 ms).
+  int32 simulate_delay_ms = 4;
+}
+
+message CheckCopyAvailabilityResponse {
+  string book_id = 1;
+  string title = 2;
+  int32 total_copies = 3;
+  int32 available_copies = 4;
+  bool is_available = 5;
+  string message = 6;
+  string checked_at = 7;
+  string correlation_id = 8;
+}

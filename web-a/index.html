@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aplikasi A · Portal Reservasi Buku (Kelompok 2)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge-app">APP A</span>
+      <div>
+        <h1>Portal Reservasi Buku</h1>
+        <p class="subtitle">EAI Kelompok 2 · REST + gRPC + RabbitMQ Outbox + Kafka Read Model</p>
+      </div>
+    </div>
+    <div class="auth-bar" id="authBar">
+      <div id="loggedOutBox" class="inline-form">
+        <input type="text" id="loginUser" placeholder="Username (mis. mahasiswa1)" />
+        <input type="password" id="loginPass" placeholder="Password demo" />
+        <button id="btnLogin" class="btn primary">Masuk Pengguna A</button>
+      </div>
+      <div id="loggedInBox" class="inline-form hidden">
+        <span class="user-pill" id="userBadge"></span>
+        <button id="btnLogout" class="btn ghost">Keluar</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-view="catalog">1. Katalog &amp; Form Reservasi</button>
+    <button class="tab" data-view="requests">2. Daftar Permintaan <span class="pill-count"
+        id="reqCount">0</span></button>
+    <button class="tab" data-view="detail">3. Detail, Timeline &amp; Replay</button>
+    <div class="health-indicator" id="healthStatus">Memeriksa App A...</div>
+  </nav>
+
+  <main class="container">
+    <div id="globalAlert" class="alert hidden"></div>
+
+    <!-- VIEW 1: Katalog & Form Reservasi -->
+    <section id="view-catalog" class="view active">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2>Katalog Buku (REST A &rarr; B)</h2>
+            <div class="inline-form">
+              <input type="text" id="searchQuery" placeholder="Cari judul, penulis, ID..." />
+              <button id="btnSearchBooks" class="btn secondary">Muat Katalog</button>
+            </div>
+          </div>
+          <p class="hint">Data diambil langsung dari Aplikasi B melalui <code>GET /v1/books</code> dengan timeout REST
+            &amp; validasi status HTTP.</p>
+          <div id="catalogError" class="alert error hidden"></div>
+          <div id="catalogList" class="book-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Ajukan Reservasi Buku</h2>
+          </div>
+          <form id="reservationForm" class="stack">
+            <label>
+              <span>ID Buku Dipilih</span>
+              <input type="text" id="resBookId" placeholder="Pilih dari katalog, misal BK-001" required />
+            </label>
+            <label>
+              <span>Judul Buku</span>
+              <input type="text" id="resBookTitle" placeholder="Terisi otomatis atau ketik manual" />
+            </label>
+            <label>
+              <span>Jumlah Eksemplar</span>
+              <input type="number" id="resCopies" value="1" min="1" max="5" required />
+            </label>
+            <label>
+              <span>Catatan Peminjam</span>
+              <input type="text" id="resNotes" placeholder="Contoh: Diambil pukul 15.00 WIB" />
+            </label>
+
+            <details class="sim-box">
+              <summary>Opsi Uji Demo (gRPC Deadline / Validasi B / Retry)</summary>
+              <div class="stack" style="margin-top: 10px;">
+                <label>
+                  <span>Deadline gRPC</span>
+                  <input type="number" id="resDeadlineMs" placeholder="Default env (2000 ms)" min="1" max="15000" />
+                </label>
+                <label>
+                  <span>Simulasi Delay Server gRPC B (ms)</span>
+                  <input type="number" id="resDelayMs" value="0" min="0" max="15000" />
+                </label>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="resBypassPrecheck" />
+                  <span>Lewati blok pre-check (uji validasi transaksional B saat stok 0)</span>
+                </label>
+                <button type="button" id="btnFillTransientError" class="btn ghost small">
+                  Isi Catatan Uji Retry Habis ([FORCE_TRANSIENT_ERROR])
+                </button>
+              </div>
+            </details>
+
+            <div class="btn-row">
+              <button type="button" id="btnPrecheck" class="btn secondary">Pre-Check gRPC</button>
+              <button type="submit" id="btnSubmitRes" class="btn primary">Ajukan Reservasi (202)</button>
+            </div>
+          </form>
+
+          <div id="precheckResult" class="result-box hidden"></div>
+          <div id="submitResult" class="result-box hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Daftar Permintaan -->
+    <section id="view-requests" class="view">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Daftar Permintaan Reservasi</h2>
+            <p class="hint">Auto-polling setiap 3 detik dari Read Model SQLite Aplikasi A (diperbarui consumer Kafka
+              <code>reservation.status.changed</code>).
+            </p>
+          </div>
+          <button id="btnRefreshReq" class="btn secondary">Segarkan Sekarang</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Transaction ID</th>
+                <th>Buku</th>
+                <th>Status</th>
+                <th>Eksemplar</th>
+                <th>Versi</th>
+                <th>Correlation ID</th>
+                <th>Outbox</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="requestsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Detail, Timeline & Replay -->
+    <section id="view-detail" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2>Detail &amp; Timeline Transaksi</h2>
+            <button id="btnRefreshDetail" class="btn secondary">Muat Ulang Detail</button>
+          </div>
+          <div id="detailContent" class="hint">Pilih salah satu transaksi pada tab "Daftar Permintaan" untuk melihat
+            timeline event Kafka dan jejak outbox.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Demo Kafka Replay (Read Model Terpisah)</h2>
+            <button id="btnRunReplay" class="btn primary">Jalankan Replay Kafka</button>
+          </div>
+          <p class="hint">
+            Membuat <strong>consumer group baru</strong> (<code>app-a-replay-demo-*</code>) untuk membaca ulang riwayat
+            event dari topic
+            <code>reservation.status.changed</code> ke database read model terpisah (<code>app_a_replay_demo.db</code>)
+            tanpa menggandakan command RabbitMQ.
+          </p>
+          <div id="replaySummary" class="result-box hidden"></div>
+          <div id="replayList" class="stack" style="margin-top: 12px;"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+
+</html>

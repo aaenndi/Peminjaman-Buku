@@ -1,0 +1,179 @@
+asyncapi: 3.0.0
+info:
+  title: EAI Kelompok 2 Messaging Contracts
+  version: 1.0.0
+  description: Kontrak command RabbitMQ (Aplikasi A -> B) dan event Kafka (Aplikasi B -> A).
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+  kafka:
+    host: kafka:9092
+    protocol: kafka
+channels:
+  reserveCopyCommand:
+    address: loan.reserve_copy.command
+    messages:
+      ReserveCopy:
+        $ref: '#/components/messages/ReserveCopy'
+  reserveCopyRetry:
+    address: loan.reserve_copy.retry
+    messages:
+      ReserveCopy:
+        $ref: '#/components/messages/ReserveCopy'
+  reserveCopyFailed:
+    address: loan.reserve_copy.failed
+    messages:
+      FailedReserveCopy:
+        $ref: '#/components/messages/FailedReserveCopy'
+  reservationStatusChanged:
+    address: reservation.status.changed
+    messages:
+      ReservationStatusChanged:
+        $ref: '#/components/messages/ReservationStatusChanged'
+operations:
+  sendReserveCopy:
+    action: send
+    channel:
+      $ref: '#/components/channels/reserveCopyCommand'
+  receiveReserveCopy:
+    action: receive
+    channel:
+      $ref: '#/components/channels/reserveCopyCommand'
+  publishReservationStatusChanged:
+    action: send
+    channel:
+      $ref: '#/components/channels/reservationStatusChanged'
+  consumeReservationStatusChanged:
+    action: receive
+    channel:
+      $ref: '#/components/channels/reservationStatusChanged'
+components:
+  channels:
+    reserveCopyCommand:
+      address: loan.reserve_copy.command
+    reservationStatusChanged:
+      address: reservation.status.changed
+  messages:
+    ReserveCopy:
+      name: ReserveCopy
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - message_id
+          - schema_version
+          - correlation_id
+          - transaction_id
+          - occurred_at
+          - command_type
+          - book_id
+          - user_id
+          - requested_copies
+        properties:
+          message_id:
+            type: string
+            format: uuid
+          schema_version:
+            type: string
+            const: "1.0"
+          correlation_id:
+            type: string
+            format: uuid
+          transaction_id:
+            type: string
+          occurred_at:
+            type: string
+            format: date-time
+          command_type:
+            type: string
+            const: ReserveCopy
+          book_id:
+            type: string
+          user_id:
+            type: string
+          username:
+            type: string
+          requested_copies:
+            type: integer
+            minimum: 1
+          notes:
+            type: string
+    FailedReserveCopy:
+      name: FailedReserveCopy
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - failed_at
+          - failure_reason
+          - attempt_count
+          - original_body
+        properties:
+          failed_at:
+            type: string
+            format: date-time
+          failure_reason:
+            type: string
+          attempt_count:
+            type: integer
+          message_id:
+            type: string
+          correlation_id:
+            type: string
+          transaction_id:
+            type: string
+          original_body:
+            type: string
+    ReservationStatusChanged:
+      name: ReservationStatusChanged
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - event_id
+          - schema_version
+          - correlation_id
+          - transaction_id
+          - occurred_at
+          - aggregate_version
+          - event_type
+          - status
+          - book_id
+        properties:
+          event_id:
+            type: string
+            format: uuid
+          schema_version:
+            type: string
+            const: "1.0"
+          correlation_id:
+            type: string
+            format: uuid
+          transaction_id:
+            type: string
+          occurred_at:
+            type: string
+            format: date-time
+          aggregate_version:
+            type: integer
+            minimum: 1
+          event_type:
+            type: string
+            const: reservation.status.changed
+          status:
+            type: string
+            enum: [RESERVED, READY_FOR_PICKUP, PICKED_UP, REJECTED, CANCELLED]
+          book_id:
+            type: string
+          book_title:
+            type: string
+          user_id:
+            type: string
+          allocated_copy_code:
+            type: string
+            nullable: true
+          reason:
+            type: string
+          updated_by:
+            type: string

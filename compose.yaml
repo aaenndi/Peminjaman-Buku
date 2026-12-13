@@ -1,0 +1,146 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13.7-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-eai_user}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-eai_demo_pass}
+    ports:
+      - "127.0.0.1:${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - eai_net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  kafka:
+    image: apache/kafka:3.8.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://127.0.0.1:${KAFKA_HOST_PORT:-19092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    ports:
+      - "127.0.0.1:${KAFKA_HOST_PORT:-19092}:19092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - eai_net
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 25s
+
+  app-b:
+    build:
+      context: .
+      dockerfile: app-b/Dockerfile
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:${APP_B_PORT:-8002}:8002"
+    volumes:
+      - app_b_data:/data
+      - ./tests:/tests:ro
+      - ./contracts:/app/contracts:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - eai_net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 12s
+
+  app-a:
+    build:
+      context: .
+      dockerfile: app-a/Dockerfile
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:${APP_A_PORT:-8001}:8001"
+    volumes:
+      - app_a_data:/data
+      - ./tests:/tests:ro
+      - ./contracts:/app/contracts:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      app-b:
+        condition: service_healthy
+    networks:
+      - eai_net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 12s
+
+  web-a:
+    build:
+      context: .
+      dockerfile: web-a/Dockerfile
+    ports:
+      - "127.0.0.1:${UI_A_PORT:-3000}:80"
+    depends_on:
+      app-a:
+        condition: service_healthy
+    networks:
+      - eai_net
+    mem_limit: 64m
+
+  web-b:
+    build:
+      context: .
+      dockerfile: web-b/Dockerfile
+    ports:
+      - "127.0.0.1:${UI_B_PORT:-3001}:80"
+    depends_on:
+      app-b:
+        condition: service_healthy
+    networks:
+      - eai_net
+    mem_limit: 64m
+
+volumes:
+  rabbitmq_data:
+  kafka_data:
+  app_a_data:
+  app_b_data:
+
+networks:
+  eai_net:
+    driver: bridge
